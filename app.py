@@ -608,14 +608,24 @@ with tab3:
                                 new_fut_sal = st.number_input("Nuovo Stipendio (M)", min_value=1, value=stipendio_contratto, step=1, key=f"rin_sal_{p['id']}")
                                 new_fut_yr = st.number_input("Anni Aggiuntivi", min_value=1, max_value=3, value=1, step=1, key=f"rin_yr_{p['id']}")
                                 if st.button("Firma Rinnovo", key=f"btn_firma_{p['id']}"):
-                                    try:
-                                        supabase.table("players").update({"future_salary": new_fut_sal, "future_contract_years": new_fut_yr}).eq("id", p['id']).execute()
-                                        t_p_agg = supabase.table("players").select("contract_years, future_contract_years").eq("team_id", selected_team_id).execute().data
-                                        tot_y = sum([int(tp.get('contract_years') or 0) + int(tp.get('future_contract_years') or 0) for tp in t_p_agg])
-                                        supabase.table("teams").update({"total_contract_years": tot_y}).eq("id", selected_team_id).execute()
-                                        st.rerun()
-                                    except Exception as e:
-                                        pass
+                                    costo_rinnovo = calcola_10_percento(new_fut_sal)
+                                    cassa_team_attuale = int(round(float(team_data['balance'])))
+                                    
+                                    if cassa_team_attuale < costo_rinnovo:
+                                        st.error(f"Fondi insufficienti per il rinnovo (Costo: {costo_rinnovo}M).")
+                                    else:
+                                        try:
+                                            nuova_cassa = cassa_team_attuale - costo_rinnovo
+                                            supabase.table("players").update({"future_salary": new_fut_sal, "future_contract_years": new_fut_yr}).eq("id", p['id']).execute()
+                                            
+                                            t_p_agg = supabase.table("players").select("contract_years, future_contract_years").eq("team_id", selected_team_id).execute().data
+                                            tot_y = sum([int(tp.get('contract_years') or 0) + int(tp.get('future_contract_years') or 0) for tp in t_p_agg])
+                                            
+                                            supabase.table("teams").update({"balance": nuova_cassa, "total_contract_years": tot_y}).eq("id", selected_team_id).execute()
+                                            registra_snapshot_finanziario(selected_team_id, f"Rinnovo {p['name']} (-{costo_rinnovo}M)", nuova_cassa)
+                                            st.rerun()
+                                        except Exception as e:
+                                            pass
 
                         if btn_svincola:
                             penale = calcola_10_percento(stipendio_contratto)
@@ -955,7 +965,7 @@ if st.session_state.authenticated:
                 
                 team_casa_id = col_m1.selectbox("Squadra Casa", options=[t['id'] for t in teams], format_func=lambda x: next(t['name'] for t in teams if t['id'] == x), key="ins_casa")
                 score_casa = col_m1.number_input("Punteggio Totale Casa (es. 74.5)", value=66.0, step=0.5, key="score_c")
-                ritardo_casa = col_m1.checkbox("⚠️ Formazione caricata in ritardo? (Multa automatica di 5M interi)", key="rit_c")
+                ritardo_casa = col_m1.checkbox("⚠️ Formazione caricata in ritardo? (Multa progressiva)", key="rit_c")
                 
                 col_m1.markdown("---")
                 col_m1.markdown("**Convocati Under 21 (Casa):**")
@@ -972,7 +982,7 @@ if st.session_state.authenticated:
 
                 team_fuori_id = col_m2.selectbox("Squadra Ospite", options=[t['id'] for t in teams], format_func=lambda x: next(t['name'] for t in teams if t['id'] == x), key="ins_fuori")
                 score_fuori = col_m2.number_input("Punteggio Totale Ospite (es. 71.0)", value=66.0, step=0.5, key="score_f")
-                ritardo_fuori = col_m2.checkbox("⚠️ Formazione caricata in ritardo? (Multa automatica di 5M interi)", key="rit_f")
+                ritardo_fuori = col_m2.checkbox("⚠️ Formazione caricata in ritardo? (Multa progressiva)", key="rit_f")
                 
                 col_m2.markdown("---")
                 col_m2.markdown("**Convocati Under 21 (Ospite):**")
@@ -1027,20 +1037,31 @@ if st.session_state.authenticated:
                             }
                         ]).execute()
                         
-                        multa_valore = 5
                         if ritardo_casa:
-                            team_c_obj = next(t for t in teams if t['id'] == team_casa_id)
-                            nuova_cassa_c = int(round(float(team_c_obj['balance']))) - multa_valore
-                            supabase.table("teams").update({"balance": int(nuova_cassa_c)}).eq("id", team_casa_id).execute()
-                            supabase.table("line_up_delays").insert({"team_id": team_casa_id, "matchday": int(giornata), "fine_amount": multa_valore, "season": active_season}).execute()
-                            registra_snapshot_finanziario(team_casa_id, f"Multa Ritardo G. {giornata}", nuova_cassa_c)
+                            past_delays_c = supabase.table("line_up_delays").select("*").eq("team_id", team_casa_id).eq("season", active_season).execute().data
+                            delay_count_c = len(past_delays_c) + 1
+                            multa_valore_c = max(0, delay_count_c - 1)
+                            
+                            supabase.table("line_up_delays").insert({"team_id": team_casa_id, "matchday": int(giornata), "fine_amount": multa_valore_c, "season": active_season}).execute()
+                            
+                            if multa_valore_c > 0:
+                                team_c_obj = next(t for t in teams if t['id'] == team_casa_id)
+                                nuova_cassa_c = int(round(float(team_c_obj['balance']))) - multa_valore_c
+                                supabase.table("teams").update({"balance": int(nuova_cassa_c)}).eq("id", team_casa_id).execute()
+                                registra_snapshot_finanziario(team_casa_id, f"Multa Ritardo G. {giornata} (-{multa_valore_c}M)", nuova_cassa_c)
                             
                         if ritardo_fuori:
-                            team_f_obj = next(t for t in teams if t['id'] == team_fuori_id)
-                            nuova_cassa_f = int(round(float(team_f_obj['balance']))) - multa_valore
-                            supabase.table("teams").update({"balance": int(nuova_cassa_f)}).eq("id", team_fuori_id).execute()
-                            supabase.table("line_up_delays").insert({"team_id": team_fuori_id, "matchday": int(giornata), "fine_amount": multa_valore, "season": active_season}).execute()
-                            registra_snapshot_finanziario(team_fuori_id, f"Multa Ritardo G. {giornata}", nuova_cassa_f)
+                            past_delays_f = supabase.table("line_up_delays").select("*").eq("team_id", team_fuori_id).eq("season", active_season).execute().data
+                            delay_count_f = len(past_delays_f) + 1
+                            multa_valore_f = max(0, delay_count_f - 1)
+                            
+                            supabase.table("line_up_delays").insert({"team_id": team_fuori_id, "matchday": int(giornata), "fine_amount": multa_valore_f, "season": active_season}).execute()
+                            
+                            if multa_valore_f > 0:
+                                team_f_obj = next(t for t in teams if t['id'] == team_fuori_id)
+                                nuova_cassa_f = int(round(float(team_f_obj['balance']))) - multa_valore_f
+                                supabase.table("teams").update({"balance": int(nuova_cassa_f)}).eq("id", team_fuori_id).execute()
+                                registra_snapshot_finanziario(team_fuori_id, f"Multa Ritardo G. {giornata} (-{multa_valore_f}M)", nuova_cassa_f)
                         
                         for uid in convocati_casa_ids:
                             giovane_obj = next((x for x in u21_players if x['id'] == uid), None)
@@ -1269,7 +1290,7 @@ with tab_reg:
 
     ### 3. Svincoli, Penali e Rinnovi
     * **Svincolo Unilaterale:** Svincolare un giocatore comporta il pagamento di una penale immediata pari al **10% del suo stipendio** (arrotondato).
-    * **Rinnovi:** I giocatori in scadenza (1 anno rimasto) possono essere rinnovati. Verrà concordato un "Nuovo Stipendio" e degli "Anni Aggiuntivi". Gli anni extra si sommano *immediatamente* al calcolo dei 55 anni limite della squadra. Tuttavia, lo stipendio attuale rimarrà in vigore per la stagione in corso, e il nuovo stipendio si attiverà in automatico solo alla fine dell'anno, evitando lo svincolo.
+    * **Rinnovi:** I giocatori in scadenza (1 anno rimasto) possono essere rinnovati pagando istantaneamente il **10% del nuovo stipendio stipulato** (arrotondato, minimo 1 M). Verrà concordato un "Nuovo Stipendio" e degli "Anni Aggiuntivi". Gli anni extra si sommano *immediatamente* al calcolo dei 55 anni limite della squadra. Tuttavia, lo stipendio attuale rimarrà in vigore per la stagione in corso, e il nuovo stipendio si attiverà in automatico solo alla fine dell'anno, evitando lo svincolo.
 
     ### 4. Cessioni all'Estero
     Se un giocatore va all'estero nella realtà, la FantaSquadra incassa immediatamente il **valore residuo ammortizzato** del cartellino. *Alternativamente*, è possibile mantenere il giocatore in rosa come "Congelato": i suoi anni di contratto continuano a pesare sul totale della squadra, ma **il suo stipendio non viene contato** né nel Salary Cap né nei pagamenti semestrali. Se torna in Serie A, il contratto si scongela.
@@ -1292,7 +1313,7 @@ with tab_reg:
     * Meno di **66 punti** = 0 Gol.
     * Da **66 punti** = 1 Gol.
     * Ogni **4 punti successivi** = +1 Gol (es. 70=2, 74=3, 78=4, ecc.).
-    * **Multa Ritardo:** Se la formazione viene schierata in ritardo, scatta automaticamente una multa disciplinare di **5 M** sottratta dalla cassa societaria.
+    * **Multa Ritardo Progressiva:** La multa per la formazione in ritardo aumenta ad ogni infrazione e si resetta a fine anno. 1° ritardo = Perdono (0M). 2° ritardo = -1M. 3° ritardo = -2M. 4° ritardo = -3M, ecc.
 
     ### 8. Scambi e Prestiti
     Il mercato tra presidenti è libero ma sorvegliato:
@@ -1899,6 +1920,10 @@ if st.session_state.is_admin:
                         supabase.table("hall_of_fame_seasons").insert(payload_hof).execute()
                     
                     supabase.table("match_results").delete().eq("season", active_season).execute()
+                    try:
+                        supabase.table("line_up_delays").delete().eq("season", active_season).execute()
+                    except:
+                        pass
                     
                     st.success(f"🎉 Stagione {stagione_da_archiviare} archiviata con successo nell'Albo d'Oro! La classifica in Schermata 1 è stata azzerata per la nuova stagione.")
                     st.rerun()
