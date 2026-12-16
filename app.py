@@ -5,6 +5,79 @@ from datetime import datetime
 
 st.set_page_config(page_title="FantaGestionale", layout="wide")
 
+# --- IMPAGINAZIONE MOBILE (solo CSS: non cambia nessuna funzione dell'app) ---
+st.markdown("""
+<style>
+@media (max-width: 640px) {
+    /* Margini più stretti: più spazio per i contenuti */
+    .block-container, [data-testid="stMainBlockContainer"] {
+        padding-left: 0.6rem !important;
+        padding-right: 0.6rem !important;
+        padding-top: 2.5rem !important;
+    }
+    [data-testid="stHeading"] h1, .stMarkdown h1, h1 { font-size: 1.45rem !important; }
+    [data-testid="stHeading"] h2, .stMarkdown h2, h2 { font-size: 1.2rem !important; }
+    [data-testid="stHeading"] h3, .stMarkdown h3, h3 { font-size: 1.05rem !important; }
+
+    /* Schede in alto: testo più piccolo, scorrono di lato col dito */
+    [data-baseweb="tab-list"] { overflow-x: auto !important; flex-wrap: nowrap !important; }
+    [data-testid="stTab"], [role="tab"] { padding: 0.3rem 0.5rem !important; white-space: nowrap !important; }
+    [data-testid="stTab"] *, [role="tab"] * { font-size: 0.8rem !important; }
+
+    /* Righe-tabella (5 o più colonne, es. Rose e U21): restano su una riga, testo piccolo */
+    [data-testid="stHorizontalBlock"]:has(> div:nth-child(5)) {
+        flex-wrap: nowrap !important;
+        gap: 0.25rem !important;
+    }
+    [data-testid="stHorizontalBlock"]:has(> div:nth-child(5)) > div {
+        flex: 1 1 0 !important;
+        width: auto !important;
+        min-width: 0 !important;
+    }
+    [data-testid="stHorizontalBlock"]:has(> div:nth-child(5)) > div:first-child {
+        flex: 2 1 0 !important;
+    }
+    [data-testid="stHorizontalBlock"]:has(> div:nth-child(5)) [data-testid="stMarkdownContainer"] *,
+    [data-testid="stHorizontalBlock"]:has(> div:nth-child(5)) button * {
+        font-size: 0.7rem !important;
+        line-height: 1.2 !important;
+        overflow-wrap: anywhere;
+    }
+    [data-testid="stHorizontalBlock"]:has(> div:nth-child(5)) input {
+        font-size: 0.75rem !important;
+        padding: 0.2rem !important;
+        min-height: 0 !important;
+    }
+    [data-testid="stHorizontalBlock"]:has(> div:nth-child(5)) [data-baseweb="input"] {
+        height: 1.9rem !important;
+    }
+    [data-testid="stHorizontalBlock"]:has(> div:nth-child(5)) button {
+        padding: 0.15rem 0.3rem !important;
+        min-height: 0 !important;
+        white-space: normal !important;
+    }
+    [data-testid="stHorizontalBlock"]:has(> div:nth-child(5)) button p {
+        white-space: normal !important;
+        overflow: visible !important;
+        text-overflow: clip !important;
+    }
+    [data-testid="stHorizontalBlock"]:has(> div:nth-child(5)) [data-testid="stNumberInputStepDown"],
+    [data-testid="stHorizontalBlock"]:has(> div:nth-child(5)) [data-testid="stNumberInputStepUp"] {
+        display: none !important;
+    }
+
+    /* Pulsanti a tutta larghezza, più facili da toccare */
+    [data-testid="stElementContainer"]:has(> .stButton),
+    [data-testid="stElementContainer"]:has(> .stFormSubmitButton) { width: 100% !important; }
+    .stFormSubmitButton button, .stButton button,
+    [data-testid="stFormSubmitButton"] button, [data-testid="stButton"] button { width: 100% !important; }
+
+    /* Tabelle: testo più piccolo, scorrono di lato */
+    [data-testid="stDataFrame"] { font-size: 0.75rem; }
+}
+</style>
+""", unsafe_allow_html=True)
+
 @st.cache_resource
 def init_connection():
     url = st.secrets["SUPABASE_URL"]
