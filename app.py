@@ -1021,7 +1021,8 @@ def tabella_rosa(tid):
             note.append("fuori dalla Serie A: conta solo negli anni")
         if is_invernale(p):
             note.append("preso d'inverno")
-        rinnovo = f"{anni_futuri(p)} anni a {to_int(p.get('future_salary'))}" if anni_futuri(p) else ""
+        rinnovo = (f"{anni_futuri(p)} {'anno' if anni_futuri(p) == 1 else 'anni'} a {to_int(p.get('future_salary'))} M"
+                   if anni_futuri(p) else "")
         righe.append({"_o": ordine.get(primo, 9), "Ruolo": ruoli, "Giocatore": p.get("name"),
                       "Squadra": p.get("serie_a_team") or "", "Stip.": stipendio(p), "Quot.": quotazione(p),
                       "Var.": quotazione(p) - stipendio(p), "Anni": anni(p), "Rinnovo": rinnovo,
@@ -1591,6 +1592,11 @@ def avvisi_admin():
             out.append(f"📜 {t['name']}: {anni_monte(tid)} anni di contratto, oltre il limite di {rules['max_contract_years']}.")
         if to_int(t.get("balance")) < 0:
             out.append(f"💸 {t['name']}: cassa negativa ({to_int(t.get('balance'))} M), mercato bloccato.")
+    for key, testo in EVENTI:
+        if DATE_STAGIONE[key] <= OGGI and not evento_fatto(key):
+            out.append(f"📅 La scadenza del {DATE_STAGIONE[key].strftime('%d/%m/%Y')} ({testo.format(t=rules['tranche_value'])}) "
+                       "non risulta fatta: eseguila, oppure, se l'avevi già fatta con la vecchia app, premi "
+                       "**Segna come già fatta** in *Calendario economico*.")
     n_voti = sum(1 for tr in trades_all if tr.get("status") == "In Votazione")
     if n_voti:
         out.append(f"🗳️ {n_voti} scambi aspettano l'esito della votazione (*Mercato*).")
