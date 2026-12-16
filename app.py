@@ -1399,7 +1399,7 @@ DECISIONI_MD = """
 - **Scambi oltre 10**: votazione nel gruppo, esito inserito dall'admin.
 - **Luxury tax**: un solo controllo al 30 giugno. Ridistribuzione: 1 credito a testa a giri, l'avanzo alle più basse.
 - **30 giugno**: tutto insieme; se la cassa va sotto zero scattano gli svincoli forzati. Cassa negativa = mercato bloccato.
-- **U21**: +30 a stagione cumulabili; presenza = inserito in formazione.
+- **U21**: +30 a stagione cumulabili; presenza = inserito in formazione; svincolare un U21 non rimborsa il budget.
 - **Risultati** da Leghe Fantacalcio; i soldi veri sono solo un promemoria.
 - **Rinnovo**: lo fa l'allenatore, stipendio = quotazione attuale, costo = bonus alla firma. **Stadio**: lo potenzia l'admin.
 """
@@ -1920,13 +1920,11 @@ if IS_ADMIN:
                                 log_attivita(f"U21 promosso: {U['name']} ({team_name(tid)})")
                                 msg((True, f"{U['name']} è in prima squadra."))
                 else:
-                    rimborso = st.checkbox(f"Rimborsa {to_int(U.get('budget_used'))} M sul budget U21 (il regolamento non lo prevede: decidete voi)", key="u_rimb")
+                    st.write(f"Il costo pagato ({to_int(U.get('budget_used'))} M) non viene rimborsato sul budget U21.")
                     if st.button("Svincola", key="u_sv"):
                         q("u21_players").update({"team_id": None}).eq("id", uid).execute()
                         if PL:
                             libera_giocatore(PL, tid)
-                        if rimborso:
-                            q("teams").update({"u21_balance": to_int(T.get("u21_balance")) + to_int(U.get("budget_used"))}).eq("id", tid).execute()
                         log_attivita(f"U21 svincolato: {U['name']} ({team_name(tid)})")
                         msg((True, "U21 svincolato."))
 
