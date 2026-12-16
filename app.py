@@ -176,7 +176,8 @@ if not st.session_state.authenticated and st.session_state.get("show_login", Fal
             submit_login = st.form_submit_button("Accedi 🚀")
             
             if submit_login:
-                ADMIN_SECRET_PWD = "FantaBrucone"
+                # La password admin si legge dai Secrets di Streamlit (mai scritta nel codice)
+                ADMIN_SECRET_PWD = st.secrets.get("ADMIN_PASSWORD", None)
                 
                 teams_check = supabase.table("teams").select("*").execute().data
                 matched_team = next((t for t in teams_check if t.get('username') == u_input and t.get('password') == p_input), None)
@@ -187,7 +188,7 @@ if not st.session_state.authenticated and st.session_state.get("show_login", Fal
                     st.session_state.team_id = matched_team['id']
                     st.session_state.is_viewer = False
                     st.session_state.show_login = False
-                    if a_input == ADMIN_SECRET_PWD:
+                    if ADMIN_SECRET_PWD and a_input == ADMIN_SECRET_PWD:
                         st.session_state.is_admin = True
                         st.success("Accesso effettuato come Amministratore!")
                     else:
@@ -217,11 +218,16 @@ if not st.session_state.authenticated and st.session_state.get("show_login", Fal
             reg_stadium = st.text_input("Nome dello Stadio", value="Stadio Comunale")
             reg_user = st.text_input("Scegli Username")
             reg_pass = st.text_input("Scegli Password", type="password")
+            reg_invite = st.text_input("Codice Invito della Lega (chiedilo all'admin)", type="password")
             
             submit_reg = st.form_submit_button("Crea Squadra ✍️")
             
             if submit_reg:
-                if not reg_team_name or not reg_user or not reg_pass:
+                # Il codice invito si legge dai Secrets di Streamlit: senza codice giusto non si crea nessuna squadra
+                INVITE_CODE = st.secrets.get("INVITE_CODE", None)
+                if not INVITE_CODE or reg_invite != INVITE_CODE:
+                    st.error("Codice invito non valido. Chiedi il codice all'admin della lega.")
+                elif not reg_team_name or not reg_user or not reg_pass:
                     st.error("Compila tutti i campi obbligatori.")
                 else:
                     existing_user = supabase.table("teams").select("*").eq("username", reg_user).execute().data
@@ -866,7 +872,12 @@ if st.session_state.authenticated:
             with tab_prestito:
                 st.write("Gestisci i prestiti dei giocatori (con divisione dello stipendio e blocco dello svincolo unilaterale).")
                 
-                proprietario_id = st.selectbox("Squadra Proprietaria del Cartellino", options=[t['id'] for t in teams], format_func=lambda x: next(t['name'] for t in teams if t['id'] == x), key="sel_proprietario_prestito")
+                if st.session_state.is_admin:
+                    proprietario_id = st.selectbox("Squadra Proprietaria del Cartellino", options=[t['id'] for t in teams], format_func=lambda x: next(t['name'] for t in teams if t['id'] == x), key="sel_proprietario_prestito")
+                else:
+                    # Un allenatore può prestare solo i giocatori della propria squadra
+                    proprietario_id = st.session_state.team_id
+                    st.write(f"Squadra proprietaria: **{next((t['name'] for t in teams if t['id'] == proprietario_id), 'la tua squadra')}**")
                 giocatori_prop = [p for p in players if p.get('team_id') == proprietario_id]
                 
                 with st.form("registra_prestito_form"):
@@ -955,7 +966,9 @@ if st.session_state.authenticated:
         st.header("⚽ Inserimento Risultati Giornata & Convocazioni Under 21")
         st.write("Inserisci i punteggi totali: i gol vengono assegnati partendo da 66 punti (+1 gol ogni 4 punti, es. 66-69.5 = 1 gol, 70-73.5 = 2 gol, 74-77.5 = 3 gol). I punti classifica vengono calcolati in base ai gol.")
         
-        if not teams:
+        if not st.session_state.is_admin:
+            st.info("🔒 Solo l'admin può inserire i risultati delle giornate.")
+        elif not teams:
             st.warning("Crea prima delle squadre.")
         else:
             with st.form("match_and_u21_form"):
@@ -1400,19 +1413,20 @@ if st.session_state.is_admin:
                 target_team = next(t for t in teams if t['id'] == target_team_id)
 
                 new_u = st.text_input("Username", value=target_team.get('username') or "", key=f"usr_{target_team_id}")
-                new_p = st.text_input("Password", value=target_team.get('password') or "", key=f"pwd_{target_team_id}")
+                new_p = st.text_input("Nuova Password (lascia vuoto per non cambiarla)", value="", type="password", key=f"pwd_{target_team_id}")
                 
                 col_btn1, col_btn2 = st.columns(2)
                 
                 if col_btn1.button("Aggiorna Credenziali 🔑", key=f"btn_upd_cred_{target_team_id}"):
-                    supabase.table("teams").update({
-                        "username": new_u,
-                        "password": new_p
-                    }).eq("id", target_team_id).execute()
+                    upd_cred = {"username": new_u}
+                    if new_p:
+                        upd_cred["password"] = new_p
+                    supabase.table("teams").update(upd_cred).eq("id", target_team_id).execute()
                     st.success(f"Credenziali per {target_team['name']} aggiornate!")
                     st.rerun()
                     
-                if col_btn2.button("Elimina Squadra 🗑️", type="primary", key=f"btn_del_team_{target_team_id}"):
+                conferma_del = st.checkbox(f"Confermo: voglio eliminare {target_team['name']} (operazione non annullabile)", key=f"chk_del_team_{target_team_id}")
+                if col_btn2.button("Elimina Squadra 🗑️", type="primary", key=f"btn_del_team_{target_team_id}", disabled=not conferma_del):
                     supabase.table("players").update({
                         "team_id": None,
                         "salary": None,
